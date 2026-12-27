@@ -3,6 +3,7 @@
    so it can never run as code. "Done" marks stay on this phone. */
 
 const EVENTS = ["exam", "class", "meeting", "presentation"]; // you attend these; the rest you hand in
+const TYPE = { exam: "exam", class: "class", meeting: "class", presentation: "talk" }; // colour; the rest are "hand-in"
 const FIELD = { date: "Date", start: "Time", end: "Ends", place: "Place" };
 const $ = (selector) => document.querySelector(selector);
 let data = null, view = "upcoming", undo = null, timer = 0;
@@ -19,6 +20,7 @@ const part = (date, options) => new Date(date + "T00:00Z").toLocaleDateString("e
 const longDate = (date) => part(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
 const signature = (t) => [t.date, t.start, t.end, t.place].join("|");
+let lateOpen = false; // passed deadlines stay folded, so today's work comes first
 const isDone = (t) => marks[t.id] === signature(t);       // a later change brings the task back
 const doneBefore = (t) => t.id in marks && !isDone(t);
 const isOver = (t, now) => !!t.date && now >= (t.end || t.start ? moment(t.date, t.end || t.start) : new Date(moment(t.date, "00:00").getTime() + 864e5));
@@ -39,21 +41,56 @@ function near(date, today) {
 }
 
 function clock(t) {
-  if (!t.start) return EVENTS.includes(t.kind) ? "Time not given" : t.date ? "No time given" : "";
+  if (!t.start) return "";
   if (EVENTS.includes(t.kind)) return t.end ? `${t.start}–${t.end}` : t.start;
   return `Due ${t.start}`;
 }
 
+/* What BNU left out. Rooms matter only for things you attend. */
+function missing(t) {
+  const event = EVENTS.includes(t.kind);
+  return [t.no_course && "Course", !t.date && "Date", !t.start && "Time", event && !t.place && "Room"].filter(Boolean);
+}
+const notMentioned = (name) => el("p", "missing", `${name}: `, el("mark", "", "Not mentioned"));
+
+/* "Africa: Class" is shown as a "Class" label above the course name. */
+const label = (t) => (t.course && t.title.startsWith(t.course + ": ") ? t.title.slice(t.course.length + 2) : "");
+const chip = (t) => el("span", "tag " + (TYPE[t.kind] || "hand-in"), label(t) || t.title);
+
+function nextUp(tasks, now) {
+  const today = china(now), next = tasks.find((t) => t.date);
+  if (!next) return [];
+  const started = next.start && EVENTS.includes(next.kind) && now >= moment(next.date, next.start);
+  const lower = (text) => text[0].toLowerCase() + text.slice(1);
+  const box = el("section", "next", el("p", "", started ? "Happening now" : "Next up"),
+    el("h2", "", label(next) ? next.course : next.title),
+    el("p", "", [label(next), `${near(next.date, today).replace(/^(\d+ days)$/, "In $1")}, ${next.start ? lower(clock(next)) : "time not mentioned"}`, next.place || (EVENTS.includes(next.kind) && "Room not mentioned")].filter(Boolean).join(" · ")));
+  const exam = tasks.find((t) => t.kind === "exam" && t.date);
+  if (exam && exam !== next) {
+    box.append(el("p", "exam-line", `Next exam: ${exam.course || exam.title}, ${lower(near(exam.date, today)).replace(/^(\d+ days)$/, "in $1")}`));
+  }
+  return [box];
+}
+
+/* Weeks start on Monday, as in BNU's timetable. */
+function weekName(date, today) {
+  if (!date) return "Date not mentioned";
+  const monday = (d) => days("1970-01-05", d) - (((days("1970-01-05", d) % 7) + 7) % 7);
+  const n = (monday(date) - monday(today)) / 7;
+  return n <= 0 ? "This week" : n === 1 ? "Next week" : "Later";
+}
+
 function card(t, now) {
   const over = isOver(t, now), body = el("div", "");
-  const tags = el("div", "");
+  const tags = el("div", "tags", label(t) ? chip(t) : null);
   if (t.status === "CHECK") tags.append(el("span", "tag check", "CHECK"));
   if (doneBefore(t)) tags.append(el("span", "tag check", "Changed after you marked it done"));
-  if (t.private) tags.append(el("span", "tag", "Only you"));
+  if (t.private) tags.append(el("span", "tag only", "Only you"));
   if (tags.childNodes.length) body.append(tags);
-  body.append(el("h3", "title", t.title));
+  body.append(el("h3", "title", label(t) ? t.course : t.title));
   if (clock(t)) body.append(el("p", "time", clock(t)));
   if (t.place) body.append(el("p", "", t.place));
+  body.append(...missing(t).map(notMentioned));
   if (t.rules.length) body.append(el("p", "note", t.rules.join(" · ")));
   if (t.checks.length) {
     const box = el("details", "", el("summary", "", "Why check this?"));
@@ -68,6 +105,7 @@ function card(t, now) {
   const tick = el("button", "tick", el("i", "", "✓"));
   tick.type = "button";
   tick.setAttribute("aria-pressed", String(isDone(t)));
+  tick.append(el("span", "", "Done"));
   tick.setAttribute("aria-label", `Done: ${t.title}`);
   tick.addEventListener("click", () => toggle(t));
   node.append(tick);
@@ -81,7 +119,7 @@ function agenda(tasks, now) {
     const when = date
       ? el("div", "when", el("span", "", part(date, { weekday: "short" })), el("b", "", String(+date.slice(8))),
           el("span", "", part(date, { month: "short" })), el("span", n >= 0 && n <= 3 ? "near" : "", near(date, today)))
-      : el("div", "when", el("b", "", "?"), el("span", "", "No date"));
+      : el("div", "when", el("b", "", "?"), el("span", "", "Date"));
     out.push(el("section", "day", when, el("div", "cards", ...tasks.filter((t) => t.date === date).map((t) => card(t, now)))));
   }
   return out;
@@ -95,7 +133,7 @@ function changeCard(c) {
     body.append(el("p", "", el("s", "", was)), el("p", "note", "No longer in BNU's latest information. Please confirm."));
   } else {
     for (const [field, [before, after]] of Object.entries(c.fields)) {
-      const show = (v) => (v && field === "date" ? longDate(v) : v || "not given");
+      const show = (v) => (v && field === "date" ? longDate(v) : v || "not mentioned");
       body.append(el("p", "change", `${FIELD[field]}: `, el("s", "", show(before)), " → ", el("strong", "", show(after))));
     }
   }
@@ -113,10 +151,19 @@ function render(now = new Date()) {
   let content, empty;
   if (view === "upcoming") {
     content = [];
-    if (late.length) content.push(el("h2", "late", "Deadline passed. Did you hand it in?"), ...agenda(late, now));
-    if (late.length && rest.length) content.push(el("h2", "", "Coming up"));
-    content.push(...agenda(rest, now));
-    empty = "Nothing coming up.";
+    if (late.length) {
+      const list = el("details", "late", el("summary", "", `${late.length} passed ${late.length > 1 ? "deadlines" : "deadline"}. Handed in?`), ...agenda(late, now));
+      list.open = lateOpen;
+      list.addEventListener("toggle", () => { lateOpen = list.open; });
+      content.push(list);
+    }
+    content.unshift(...nextUp(rest, now));
+    const today = china(now);
+    for (const week of ["This week", "Next week", "Later", "Date not mentioned"]) {
+      const some = rest.filter((t) => weekName(t.date, today) === week);
+      if (some.length) content.push(el("h2", "", week), ...agenda(some, now));
+    }
+    empty = "Nothing coming up. Enjoy the break!";
   } else if (view === "changed") {
     content = data.changes.length ? [el("div", "cards", ...data.changes.map(changeCard))] : [];
     empty = "No dates, times or rooms have changed.";
@@ -167,12 +214,21 @@ function askForLink(problem) {
   const label = el("label", "", "Private link");
   input.id = label.htmlFor = "link";
   input.autocomplete = "off";
-  const button = el("button", "action", "Open my tasks");
-  form.append(label, input, button);
+  input.spellcheck = false;
+  input.setAttribute("autocapitalize", "none");
+  input.placeholder = "Paste the long link here";
+  const button = el("button", "action", "Open my tasks"), paste = el("button", "plain", "Paste link");
+  paste.type = "button";
+  paste.addEventListener("click", async () => {
+    try { input.value = (await navigator.clipboard.readText()).trim(); form.requestSubmit(); }
+    catch { form.firstChild.textContent = "Touch and hold the box below, then tap Paste."; input.focus(); }
+  });
+  form.append(label, input, el("div", "row", button, navigator.clipboard && navigator.clipboard.readText ? paste : null));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const found = input.value.trim().match(KEY);
-    if (!found) { form.firstChild.textContent = "That link is incomplete. Copy the whole private link and paste it again."; return; }
+    if (!found) { form.firstChild.textContent = input.value.includes("#") ? "That link is incomplete. Copy the whole private link and paste it again."
+      : "The secret part after # is missing. The private link is much longer than the page address, so it must be pasted."; return; }
     remember(found[1]);
     history.replaceState(null, "", "#" + found[1]);
     load();
@@ -215,7 +271,7 @@ async function showAlerts() {
   if (isApple && !isInstalled) {
     return say(el("p", "", "On iPhone, first add this page to your Home Screen:"),
       el("ol", "", el("li", "", "In Safari, tap Share, then Add to Home Screen."),
-        el("li", "", "Open it from the new icon."), el("li", "", "Tap Notifications again.")));
+        el("li", "", "Open it from the new icon."), el("li", "", "Tap Alerts again.")));
   }
   if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) {
     return say(el("p", "", isApple ? "Update this iPhone to iOS 16.4 or later to get notifications."
