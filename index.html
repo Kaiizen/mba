@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f4f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14181a" media="(prefers-color-scheme: dark)">
+<title>MBA deadlines</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="MBA deadlines">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar"><h1 id="heading">Upcoming</h1><button type="button" id="bell">Notifications</button></div>
+  <p id="checked"></p>
+</header>
+<section id="alerts" aria-label="Notifications" hidden></section>
+<main id="list" tabindex="-1"></main>
+<nav aria-label="Views">
+  <button type="button" data-view="upcoming">Upcoming <span class="count"></span></button>
+  <button type="button" data-view="changed">Changed <span class="count"></span></button>
+  <button type="button" data-view="done">Done <span class="count"></span></button>
+</nav>
+<div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>
